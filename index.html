@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Treino de Inglês Evolutivo</title>
+<style>
+  body { font-family: Arial, sans-serif; background:#f5f7fa; margin:0; padding:20px; }
+  .card { background:#fff; border-radius:12px; box-shadow:0 4px 8px rgba(0,0,0,.1); padding:20px; margin:10px auto; max-width:620px; }
+  button { padding:12px 20px; font-size:16px; border:none; border-radius:10px; cursor:pointer; margin:8px 6px; }
+  .start{background:#4CAF50;color:#fff}.stop{background:#FF5733;color:#fff}.speak{background:#2196F3;color:#fff}
+  #target{font-size:24px;margin:10px 0} #translation{font-size:18px;color:#555}
+  #result,#feedback{font-size:16px;margin-top:8px}
+  #scoreBoard{font-weight:bold} #medal{font-size:32px}
+  table{width:100%;border-collapse:collapse;margin-top:10px}
+  th,td{border:1px solid #eee;padding:8px;text-align:center} th{background:#f1f1f1}
+  .correct{color:green;font-weight:bold}.wrong{color:#c62828;font-weight:bold}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h2>🎤 Treino de Pronúncia em Inglês</h2>
+    <p id="level">Nível: 1</p>
+    <p id="target">Fale: ...</p>
+    <p id="translation">Tradução: ...</p>
+    <div>
+      <button class="speak" onclick="speakWord()">🔊 Ouvir Pronúncia</button>
+      <button class="start" onclick="startRecognition()">🎙️ Falar</button>
+      <button class="stop" onclick="stopRecognition()">⏹️ Parar</button>
+    </div>
+    <p id="result">Diga a palavra acima...</p>
+    <p id="feedback"></p>
+  </div>
+
+  <div class="card">
+    <div id="scoreBoard">⭐ Pontos: 0</div>
+    <div id="medal">🥉</div>
+    <p id="stats">📊 Estatísticas: 0 tentativas | 0 acertos (0%)</p>
+  </div>
+
+  <div class="card">
+    <h3>📑 Histórico</h3>
+    <table>
+      <thead><tr><th>Palavra</th><th>Resultado</th><th>Data</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+  </div>
+
+<script>
+let isAndroid = typeof window.Android !== "undefined";
+let recognition = null;
+
+let level=1,index=0,score=0,totalScore=0,attempts=0,correctAnswers=0;
+let historyData=[];
+
+// Conteúdo (inglês, português)
+const treino={
+  1:[["cat","gato"],["dog","cachorro"],["car","carro"],["house","casa"]],
+  2:[["teacher","professor(a)"],["computer","computador"],["window","janela"],["morning","manhã"]],
+  3:[["how are you","como você está"],["i am learning english","eu estou aprendendo inglês"]],
+  4:[["could you help me please","você poderia me ajudar, por favor?"],["i would like a cup of coffee","eu gostaria de uma xícara de café"]]
+};
+
+// Persistência
+function loadProgress(){
+  const saved=JSON.parse(localStorage.getItem("progress"))||{};
+  level=saved.level||1; index=saved.index||0; score=saved.score||0;
+  totalScore=saved.totalScore||0; attempts=saved.attempts||0;
+  correctAnswers=saved.correctAnswers||0; historyData=saved.historyData||[];
+}
+function saveProgress(){
+  localStorage.setItem("progress",JSON.stringify({level,index,score,totalScore,attempts,correctAnswers,historyData}));
+}
+
+function updateTarget(){
+  const [en,pt]=treino[level][index];
+  document.getElementById("target").innerText="Fale: "+en;
+  document.getElementById("translation").innerText="Tradução: "+pt;
+  document.getElementById("level").innerText="Nível: "+level;
+  updateStats(); saveProgress();
+}
+
+function speakWord(){
+  const [en]=treino[level][index];
+  if(isAndroid){ Android.speak(en,"en-US"); }
+  else { const u=new SpeechSynthesisUtterance(en); u.lang="en-US"; speechSynthesis.speak(u); }
+}
+
+function updateStats(){
+  document.getElementById("scoreBoard").innerText="⭐ Pontos: "+totalScore;
+  let medal="🥉"; if(totalScore>=200) medal="🥇"; else if(totalScore>=100) medal="🥈";
+  document.getElementById("medal").innerText=medal;
+  const percent = attempts>0 ? Math.round((correctAnswers/attempts)*100) : 0;
+  document.getElementById("stats").innerText=`📊 Estatísticas: ${attempts} tentativas | ${correctAnswers} acertos (${percent}%)`;
+  renderHistory();
+}
+
+function renderHistory(){
+  const tbody=document.getElementById("history");
+  tbody.innerHTML=historyData.map(h=>`
+    <tr>
+      <td>${h.word}</td>
+      <td class="${h.result==="✅"?"correct":"wrong"}">${h.result}</td>
+      <td>${h.date}</td>
+    </tr>`).join("");
+}
+
+// === Reconhecimento de fala ===
+function startRecognition(){
+  if(isAndroid){
+    Android.startRecognition("en-US");
+  }else{
+    // Fallback Web (Chrome): Web Speech API
+    if(!('webkitSpeechRecognition' in window)){ alert("Navegador não suporta reconhecimento de voz."); return; }
+    recognition = new webkitSpeechRecognition();
+    recognition.lang="en-US"; recognition.continuous=false; recognition.interimResults=false;
+    recognition.onresult=(e)=>{
+      const text=e.results[0][0].transcript.toLowerCase();
+      onRecognitionResult(text);
+    };
+    recognition.onerror=(e)=> onRecognitionError(e.error||"error");
+    recognition.start();
+    document.getElementById("result").innerText="🎙️ Ouvindo...";
+  }
+}
+function stopRecognition(){
+  if(isAndroid){ Android.stopRecognition(); }
+  else if(recognition){ recognition.stop(); }
+}
+
+// === Callbacks que o Android chama ===
+function onRecognitionStatus(status){
+  if(status==="listening") document.getElementById("result").innerText="🎙️ Ouvindo...";
+  if(status==="stopped") document.getElementById("result").innerText+=" (parado)";
+}
+function onRecognitionError(err){
+  document.getElementById("result").innerText="Erro: "+err;
+}
+function onRecognitionResult(text){
+  document.getElementById("result").innerText="Você disse: "+text;
+  const [target]=treino[level][index];
+  attempts++;
+  const now=new Date().toLocaleString();
+
+  if(text.includes(target)){
+    document.getElementById("feedback").innerText="✅ Correto!";
+    score++; totalScore+=10; correctAnswers++;
+    historyData.unshift({word:target,result:"✅",date:now});
+  }else{
+    document.getElementById("feedback").innerText="❌ Tente de novo!";
+    historyData.unshift({word:target,result:"❌",date:now});
+    // spaced repetition
+    treino[level].push(treino[level][index]);
+  }
+
+  index++;
+  if(index>=treino[level].length){
+    if(score>=Math.ceil(treino[level].length*0.7)){
+      level++; alert("🎉 Parabéns! Avançou para o nível "+level);
+      if(!treino[level]){ level--; alert("🏁 Você concluiu todos os níveis!"); }
+    }else{
+      alert("⚠️ Precisa treinar mais neste nível!");
+    }
+    index=0; score=0;
+  }
+  updateTarget();
+}
+
+loadProgress();
+updateTarget();
+</script>
+</body>
+</html>
